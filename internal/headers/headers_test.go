@@ -14,7 +14,9 @@ func TestHeadersParse(t *testing.T) {
 	n, done, err := headers.Parse(data)
 	require.NoError(t, err)
 	require.NotNil(t, headers)
-	assert.Equal(t, "localhost:42069", headers.Get("Host"))
+	host, ok := headers.Get("Host")
+	assert.True(t, ok)
+	assert.Equal(t, "localhost:42069", host)
 	assert.Equal(t, 25, n)
 	assert.True(t, done)
 
@@ -32,7 +34,9 @@ func TestHeadersParse(t *testing.T) {
 	n, done, err = headers.Parse(data)
 	require.NoError(t, err)
 	require.NotNil(t, headers)
-	assert.Equal(t, "localhost:42069, localhost:42069", headers.Get("Host"))
+	host, ok = headers.Get("Host")
+	assert.True(t, ok)
+	assert.Equal(t, "localhost:42069, localhost:42069", host)
 	assert.Equal(t, 61, n)
 	assert.True(t, done)
 }

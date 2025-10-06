@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"http_tcp/internal/headers"
 	"io"
+	"strconv"
 )
 
 type parserState string
@@ -12,6 +13,7 @@ type parserState string
 const (
 	StateInit    parserState = "init"
 	StateHeaders parserState = "header"
+	StateBody    parserState = "body"
 	StateDone    parserState = "done"
 	StateError   parserState = "error"
 )
@@ -20,11 +22,13 @@ type RequestLine struct {
 	HttpVersion   string
 	RequestTarget string
 	Method        string
+	Body          string
 }
 
 type Request struct {
 	RequestLine RequestLine
 	Headers     *headers.Headers
+	Body        string
 	state       parserState
 }
 
@@ -32,6 +36,7 @@ func newRequest() *Request {
 	return &Request{
 		state:   StateInit,
 		Headers: headers.NewHeaders(),
+		Body:    "",
 	}
 }
 
@@ -39,6 +44,18 @@ var ERROR_MALFORMED_REQUEST_LINE = fmt.Errorf("malformed request line")
 var ERROR_UNSUPPORTED_HTTP_VERSION = fmt.Errorf("unsupported http version")
 var ERROR_REQUEST_IN_ERR_STATE = fmt.Errorf("request in error state")
 var SEPERATOR = []byte("\r\n")
+
+func getInt(headers *headers.Headers, name string, defaultValue int) int {
+	valueStr, exists := headers.Get(name)
+	if !exists {
+		return defaultValue
+	}
+	value, err := strconv.Atoi(valueStr)
+	if err != nil {
+		return defaultValue
+	}
+	return value
+}
 
 func parseRequestLine(b []byte) (*RequestLine, int, error) {
 	idx := bytes.Index(b, SEPERATOR)
@@ -73,6 +90,10 @@ func (r *Request) parse(data []byte) (int, error) {
 outer:
 	for {
 		currentData := data[read:]
+		if len(currentData) == 0 {
+			break outer
+		}
+
 		switch r.state {
 		case StateError:
 			return 0, ERROR_REQUEST_IN_ERR_STATE
@@ -94,6 +115,7 @@ outer:
 		case StateHeaders:
 			n, done, err := r.Headers.Parse(currentData)
 			if err != nil {
+				r.state = StateError
 				return 0, err
 			}
 
@@ -103,6 +125,23 @@ outer:
 			read += n
 
 			if done {
+				r.state = StateBody
+				lengthStr := getInt(r.Headers, "content-length", 0)
+				if lengthStr == 0 {
+					r.state = StateDone
+					break outer
+				}
+			}
+		case StateBody:
+			lengthStr := getInt(r.Headers, "content-length", 0)
+			if lengthStr == 0 {
+				r.state = StateDone
+				break outer
+			}
+			remaining := min(lengthStr-len(r.Body), len(currentData))
+			r.Body += string(currentData[:remaining])
+			read += remaining
+			if len(r.Body) == lengthStr {
 				r.state = StateDone
 			}
 		case StateDone:
